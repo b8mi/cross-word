@@ -1,10 +1,10 @@
-import tkinter as tk
-from tkinter import ttk, messagebox
 from dataclasses import dataclass
-from typing import Optional
-import random
-import json
 from pathlib import Path
+from tkinter import ttk, messagebox
+from typing import Optional
+import json
+import random
+import tkinter as tk
 
 SIZE = 25
 CELL = 27
@@ -183,13 +183,13 @@ class Entry:
     number: int = 0
     revealed: bool = False
 
-    @property
-    def length(self):
-        return len(self.word)
-
     def cells(self):
         dr, dc = (0, 1) if self.direction == "Across" else (1, 0)
         return [(self.row + dr * i, self.col + dc * i) for i in range(self.length)]
+
+    @property
+    def length(self):
+        return len(self.word)
 
 
 class CrosswordBuilder:
@@ -199,8 +199,62 @@ class CrosswordBuilder:
         self.grid = [["" for _ in range(size)] for _ in range(size)]
         self.entries = []
 
+    def add_word(self, word, clue):
+        for score, row, col, direction in self.candidates(word):
+            if self.placement_score(word, row, col, direction) is None:
+                continue
+            dr, dc = (0, 1) if direction == "Across" else (1, 0)
+            for i, letter in enumerate(word):
+                self.grid[row + dr * i][col + dc * i] = letter
+            self.entries.append(Entry(word, clue, row, col, direction))
+            return True
+        return False
+
+    def build(self):
+        pool = [(w, clue) for w, clue in WORDS if 3 <= len(w) <= self.size]
+        self.rng.shuffle(pool)
+        pool.sort(key=lambda item: len(item[0]), reverse=True)
+        for word, clue in pool:
+            self.add_word(word, clue)
+        self.number_entries()
+        return self.grid, self.entries
+
+    def candidates(self, word):
+        options = []
+        if not self.entries:
+            row = self.size // 2
+            col = (self.size - len(word)) // 2
+            return [(0, row, col, "Across")]
+        for r in range(self.size):
+            for c in range(self.size):
+                existing = self.grid[r][c]
+                if not existing:
+                    continue
+                for i, letter in enumerate(word):
+                    if letter != existing:
+                        continue
+                    for direction in ("Across", "Down"):
+                        dr, dc = (0, 1) if direction == "Across" else (1, 0)
+                        start_r, start_c = r - dr * i, c - dc * i
+                        score = self.placement_score(word, start_r, start_c, direction)
+                        if score is not None:
+                            options.append((score, start_r, start_c, direction))
+        options.sort(key=lambda item: (item[0], self.rng.random()), reverse=True)
+        return options[:120]
+
     def inside(self, r, c):
         return 0 <= r < self.size and 0 <= c < self.size
+
+    def number_entries(self):
+        starts = {}
+        for entry in self.entries:
+            starts.setdefault((entry.row, entry.col), []).append(entry)
+        number = 1
+        for pos in sorted(starts):
+            for entry in starts[pos]:
+                entry.number = number
+            number += 1
+        self.entries.sort(key=lambda e: (e.number, e.direction != "Across"))
 
     def placement_score(self, word, row, col, direction):
         dr, dc = (0, 1) if direction == "Across" else (1, 0)
@@ -235,60 +289,6 @@ class CrosswordBuilder:
         if overlaps == len(word):
             return None
         return overlaps
-
-    def candidates(self, word):
-        options = []
-        if not self.entries:
-            row = self.size // 2
-            col = (self.size - len(word)) // 2
-            return [(0, row, col, "Across")]
-        for r in range(self.size):
-            for c in range(self.size):
-                existing = self.grid[r][c]
-                if not existing:
-                    continue
-                for i, letter in enumerate(word):
-                    if letter != existing:
-                        continue
-                    for direction in ("Across", "Down"):
-                        dr, dc = (0, 1) if direction == "Across" else (1, 0)
-                        start_r, start_c = r - dr * i, c - dc * i
-                        score = self.placement_score(word, start_r, start_c, direction)
-                        if score is not None:
-                            options.append((score, start_r, start_c, direction))
-        options.sort(key=lambda item: (item[0], self.rng.random()), reverse=True)
-        return options[:120]
-
-    def add_word(self, word, clue):
-        for score, row, col, direction in self.candidates(word):
-            if self.placement_score(word, row, col, direction) is None:
-                continue
-            dr, dc = (0, 1) if direction == "Across" else (1, 0)
-            for i, letter in enumerate(word):
-                self.grid[row + dr * i][col + dc * i] = letter
-            self.entries.append(Entry(word, clue, row, col, direction))
-            return True
-        return False
-
-    def build(self):
-        pool = [(w, clue) for w, clue in WORDS if 3 <= len(w) <= self.size]
-        self.rng.shuffle(pool)
-        pool.sort(key=lambda item: len(item[0]), reverse=True)
-        for word, clue in pool:
-            self.add_word(word, clue)
-        self.number_entries()
-        return self.grid, self.entries
-
-    def number_entries(self):
-        starts = {}
-        for entry in self.entries:
-            starts.setdefault((entry.row, entry.col), []).append(entry)
-        number = 1
-        for pos in sorted(starts):
-            for entry in starts[pos]:
-                entry.number = number
-            number += 1
-        self.entries.sort(key=lambda e: (e.number, e.direction != "Across"))
 
 
 class CrosswordGame:
@@ -331,6 +331,196 @@ class CrosswordGame:
         self.root.bind("<Delete>", self.clear_cell)
         self.root.bind("<Control-s>", lambda e: self.save_game())
         self.root.bind("<Control-n>", lambda e: self.new_game())
+
+    def advance_cell(self):
+        cells = self.selected.cells()
+        r, c = getattr(self, "current_cell", cells[0])
+        try:
+            index = cells.index((r, c))
+        except ValueError:
+            index = 0
+        if index < len(cells) - 1:
+            self.current_cell = cells[index + 1]
+        self.update_active_clue()
+
+    def backspace(self, event=None):
+        if not self.selected:
+            return "break"
+        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
+        if self.user_grid[r][c]:
+            self.user_grid[r][c] = ""
+        else:
+            cells = self.selected.cells()
+            idx = cells.index((r, c))
+            if idx > 0:
+                r, c = cells[idx - 1]
+                self.current_cell = (r, c)
+                self.user_grid[r][c] = ""
+        self.draw_board()
+        return "break"
+
+    def check_completion(self):
+        for entry in self.entries:
+            if all(self.user_grid[r][c] == entry.word[i] for i, (r, c) in enumerate(entry.cells())):
+                self.completed.add((entry.number, entry.direction))
+        self.update_progress()
+        if len(self.completed) == len(self.entries):
+            self.status.config(text="COMPLETED")
+            messagebox.showinfo("Puzzle complete", f"Excellent work!\nTime: {self.format_time(self.seconds)}\nHints used: {self.hints_used}")
+
+    def check_word(self):
+        if not self.selected:
+            return
+        wrong = []
+        for i, (r, c) in enumerate(self.selected.cells()):
+            if self.user_grid[r][c] and self.user_grid[r][c] != self.selected.word[i]:
+                wrong.append((r, c))
+        if wrong:
+            self.errors += len(wrong)
+            messagebox.showinfo("Check word", f"{len(wrong)} incorrect letter(s) in this entry.")
+        else:
+            messagebox.showinfo("Check word", "No incorrect letters so far.")
+
+    def clear_cell(self, event=None):
+        if self.selected:
+            r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
+            self.user_grid[r][c] = ""
+            self.draw_board()
+        return "break"
+
+    def click_board(self, event):
+        if self.paused or not hasattr(self, "origin"):
+            return
+        ox, oy = self.origin
+        c = int((event.x - ox) / self.cell_size)
+        r = int((event.y - oy) / self.cell_size)
+        if not (0 <= r < SIZE and 0 <= c < SIZE) or not self.solution[r][c]:
+            return
+        candidates = [e for e in self.entries if (r, c) in e.cells()]
+        preferred = [e for e in candidates if e.direction == self.active_direction]
+        if not preferred and candidates:
+            self.active_direction = candidates[0].direction
+        elif len(candidates) > 1 and self.selected and (r, c) == (self.selected.row, self.selected.col):
+            self.active_direction = "Down" if self.active_direction == "Across" else "Across"
+        self.selected = next((e for e in candidates if e.direction == self.active_direction), candidates[0])
+        self.select_cell(r, c)
+        self.update_active_clue()
+        self.draw_board()
+
+    def current_entry(self):
+        return self.selected
+
+    def draw_board(self, event=None):
+        if not hasattr(self, "canvas") or not self.grid:
+            return
+        self.canvas.delete("all")
+        width = max(1, self.canvas.winfo_width())
+        height = max(1, self.canvas.winfo_height())
+        cell = min((width - 20) / SIZE, (height - 20) / SIZE)
+        cell = max(12, cell)
+        self.cell_size = cell
+        board_w = cell * SIZE
+        board_h = cell * SIZE
+        ox = (width - board_w) / 2
+        oy = (height - board_h) / 2
+        self.origin = (ox, oy)
+        number_map = {}
+        for entry in self.entries:
+            number_map[(entry.row, entry.col)] = entry.number
+        self.cell_numbers = number_map
+        for r in range(SIZE):
+            for c in range(SIZE):
+                x1, y1 = ox + c * cell, oy + r * cell
+                x2, y2 = x1 + cell, y1 + cell
+                letter = self.solution[r][c]
+                if not letter:
+                    self.canvas.create_rectangle(x1, y1, x2, y2, fill="#0b1220", outline="#0b1220")
+                    continue
+                fill = "#f0f4f8"
+                if self.selected and (r, c) in self.selected.cells():
+                    fill = "#9bd8d0" if self.active_direction == "Across" else "#a9c5f5"
+                if self.selected and (r, c) == (self.selected.row, self.selected.col):
+                    fill = "#f7c66d"
+                self.canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="#b8c5d3", width=0.6)
+                number = number_map.get((r, c))
+                if number:
+                    self.canvas.create_text(x1 + 3, y1 + 2, text=str(number), anchor="nw",
+                                            fill="#3b4b5e", font=("Segoe UI", max(5, int(cell * .24))))
+                value = self.user_grid[r][c]
+                if value:
+                    self.canvas.create_text((x1 + x2) / 2, (y1 + y2) / 2 + 2, text=value,
+                                            fill="#16243a", font=("Segoe UI", max(8, int(cell * .58)), "bold"))
+                if self.paused:
+                    self.canvas.create_rectangle(x1, y1, x2, y2, fill="#101827", stipple="gray50", outline="")
+        if self.paused:
+            self.canvas.create_text(width / 2, height / 2, text="PAUSED", fill="#ffffff",
+                                    font=("Segoe UI", 26, "bold"))
+
+    def enter_letter(self, letter):
+        if not self.selected:
+            if self.entries:
+                self.selected = self.entries[0]
+                self.current_cell = (self.selected.row, self.selected.col)
+            else:
+                return
+        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
+        if not self.solution[r][c]:
+            return
+        self.user_grid[r][c] = letter
+        self.advance_cell()
+        self.check_completion()
+        self.draw_board()
+
+    def format_time(self, seconds):
+        minutes, sec = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        return f"{hours:02d}:{minutes:02d}:{sec:02d}" if hours else f"{minutes:02d}:{sec:02d}"
+
+    def load_game(self):
+        if not SAVE_FILE.exists():
+            messagebox.showinfo("Load game", "No saved puzzle was found.")
+            return
+        try:
+            data = json.loads(SAVE_FILE.read_text(encoding="utf-8"))
+            builder = CrosswordBuilder(SIZE, data["seed"])
+            self.solution, self.entries = builder.build()
+            self.grid = self.solution
+            self.user_grid = data["user_grid"]
+            self.seconds = data.get("seconds", 0)
+            self.hints_used = data.get("hints", 0)
+            self.errors = data.get("errors", 0)
+            index = data.get("selected")
+            self.selected = self.entries[index] if index is not None and index < len(self.entries) else None
+            self.current_cell = tuple(data.get("current_cell") or (0, 0))
+            self.active_direction = data.get("direction", "Across")
+            self.puzzle_seed = data["seed"]
+            self.completed.clear()
+            self.populate_clues()
+            self.check_completion()
+            self.draw_board()
+            self.status.config(text="LOADED")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            messagebox.showerror("Load failed", f"Could not load the save file.\n{exc}")
+
+    def make_button(self, parent, label, command):
+        return tk.Button(parent, text=label, command=command, bg="#223650", fg="#e5edf7",
+                         activebackground="#315174", activeforeground="#ffffff",
+                         relief="flat", bd=0, cursor="hand2", font=("Segoe UI", 9, "bold"),
+                         padx=12, pady=7)
+
+    def make_clue_list(self, parent):
+        frame = tk.Frame(parent, bg="#16243a")
+        frame.pack(fill="both", expand=True)
+        scroll = tk.Scrollbar(frame)
+        scroll.pack(side="right", fill="y")
+        listing = tk.Listbox(frame, bg="#16243a", fg="#cbd8e8", selectbackground="#315174",
+                             selectforeground="#ffffff", relief="flat", bd=0,
+                             font=("Segoe UI", 9), activestyle="none",
+                             yscrollcommand=scroll.set, exportselection=False)
+        listing.pack(side="left", fill="both", expand=True)
+        scroll.config(command=listing.yview)
+        listing.bind("<<ListboxSelect>>", lambda e, box=listing: self.select_from_list(box))
+        return listing
 
     def make_layout(self):
         header = tk.Frame(self.root, bg="#101827")
@@ -393,25 +583,18 @@ class CrosswordGame:
                           bg="#101827", fg="#62758e", font=("Segoe UI", 9))
         footer.pack(side="bottom", pady=(0, 10))
 
-    def make_button(self, parent, label, command):
-        return tk.Button(parent, text=label, command=command, bg="#223650", fg="#e5edf7",
-                         activebackground="#315174", activeforeground="#ffffff",
-                         relief="flat", bd=0, cursor="hand2", font=("Segoe UI", 9, "bold"),
-                         padx=12, pady=7)
-
-    def make_clue_list(self, parent):
-        frame = tk.Frame(parent, bg="#16243a")
-        frame.pack(fill="both", expand=True)
-        scroll = tk.Scrollbar(frame)
-        scroll.pack(side="right", fill="y")
-        listing = tk.Listbox(frame, bg="#16243a", fg="#cbd8e8", selectbackground="#315174",
-                             selectforeground="#ffffff", relief="flat", bd=0,
-                             font=("Segoe UI", 9), activestyle="none",
-                             yscrollcommand=scroll.set, exportselection=False)
-        listing.pack(side="left", fill="both", expand=True)
-        scroll.config(command=listing.yview)
-        listing.bind("<<ListboxSelect>>", lambda e, box=listing: self.select_from_list(box))
-        return listing
+    def move(self, dc, dr):
+        if not self.selected:
+            return
+        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
+        nr, nc = r + dr, c + dc
+        if 0 <= nr < SIZE and 0 <= nc < SIZE and self.solution[nr][nc]:
+            self.current_cell = (nr, nc)
+            candidates = [e for e in self.entries if (nr, nc) in e.cells() and e.direction == self.active_direction]
+            if candidates:
+                self.selected = candidates[0]
+            self.update_active_clue()
+            self.draw_board()
 
     def new_game(self):
         self.puzzle_seed = random.randrange(1, 10**9)
@@ -434,6 +617,16 @@ class CrosswordGame:
         if len(self.entries) < 12:
             messagebox.showwarning("Puzzle generation", "This puzzle has fewer entries than expected. Create another puzzle.")
 
+    def on_key(self, event):
+        if self.paused:
+            return
+        if event.keysym in ("Left", "Right", "Up", "Down", "Tab", "space", "BackSpace", "Delete",
+                            "Shift_L", "Shift_R", "Control_L", "Control_R"):
+            return
+        if event.char and event.char.isalpha():
+            self.enter_letter(event.char.upper())
+        return "break"
+
     def populate_clues(self):
         self.across_list.delete(0, "end")
         self.down_list.delete(0, "end")
@@ -444,70 +637,44 @@ class CrosswordGame:
         for entry in self.down_entries:
             self.down_list.insert("end", f"{entry.number:02d}. {entry.clue}  ({entry.length})")
 
-    def draw_board(self, event=None):
-        if not hasattr(self, "canvas") or not self.grid:
+    def reveal_letter(self):
+        if not self.selected:
             return
-        self.canvas.delete("all")
-        width = max(1, self.canvas.winfo_width())
-        height = max(1, self.canvas.winfo_height())
-        cell = min((width - 20) / SIZE, (height - 20) / SIZE)
-        cell = max(12, cell)
-        self.cell_size = cell
-        board_w = cell * SIZE
-        board_h = cell * SIZE
-        ox = (width - board_w) / 2
-        oy = (height - board_h) / 2
-        self.origin = (ox, oy)
-        number_map = {}
-        for entry in self.entries:
-            number_map[(entry.row, entry.col)] = entry.number
-        self.cell_numbers = number_map
-        for r in range(SIZE):
-            for c in range(SIZE):
-                x1, y1 = ox + c * cell, oy + r * cell
-                x2, y2 = x1 + cell, y1 + cell
-                letter = self.solution[r][c]
-                if not letter:
-                    self.canvas.create_rectangle(x1, y1, x2, y2, fill="#0b1220", outline="#0b1220")
-                    continue
-                fill = "#f0f4f8"
-                if self.selected and (r, c) in self.selected.cells():
-                    fill = "#9bd8d0" if self.active_direction == "Across" else "#a9c5f5"
-                if self.selected and (r, c) == (self.selected.row, self.selected.col):
-                    fill = "#f7c66d"
-                self.canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="#b8c5d3", width=0.6)
-                number = number_map.get((r, c))
-                if number:
-                    self.canvas.create_text(x1 + 3, y1 + 2, text=str(number), anchor="nw",
-                                            fill="#3b4b5e", font=("Segoe UI", max(5, int(cell * .24))))
-                value = self.user_grid[r][c]
-                if value:
-                    self.canvas.create_text((x1 + x2) / 2, (y1 + y2) / 2 + 2, text=value,
-                                            fill="#16243a", font=("Segoe UI", max(8, int(cell * .58)), "bold"))
-                if self.paused:
-                    self.canvas.create_rectangle(x1, y1, x2, y2, fill="#101827", stipple="gray50", outline="")
-        if self.paused:
-            self.canvas.create_text(width / 2, height / 2, text="PAUSED", fill="#ffffff",
-                                    font=("Segoe UI", 26, "bold"))
-
-    def click_board(self, event):
-        if self.paused or not hasattr(self, "origin"):
-            return
-        ox, oy = self.origin
-        c = int((event.x - ox) / self.cell_size)
-        r = int((event.y - oy) / self.cell_size)
-        if not (0 <= r < SIZE and 0 <= c < SIZE) or not self.solution[r][c]:
-            return
-        candidates = [e for e in self.entries if (r, c) in e.cells()]
-        preferred = [e for e in candidates if e.direction == self.active_direction]
-        if not preferred and candidates:
-            self.active_direction = candidates[0].direction
-        elif len(candidates) > 1 and self.selected and (r, c) == (self.selected.row, self.selected.col):
-            self.active_direction = "Down" if self.active_direction == "Across" else "Across"
-        self.selected = next((e for e in candidates if e.direction == self.active_direction), candidates[0])
-        self.select_cell(r, c)
-        self.update_active_clue()
+        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
+        idx = self.selected.cells().index((r, c))
+        self.user_grid[r][c] = self.selected.word[idx]
+        self.hints_used += 1
         self.draw_board()
+        self.check_completion()
+
+    def reveal_word(self):
+        if not self.selected:
+            return
+        for i, (r, c) in enumerate(self.selected.cells()):
+            self.user_grid[r][c] = self.selected.word[i]
+        self.hints_used += 1
+        self.check_completion()
+        self.draw_board()
+
+    def run(self):
+        self.root.mainloop()
+
+    def save_game(self):
+        data = {
+            "seed": self.puzzle_seed,
+            "user_grid": self.user_grid,
+            "seconds": self.seconds,
+            "hints": self.hints_used,
+            "errors": self.errors,
+            "selected": self.entries.index(self.selected) if self.selected in self.entries else None,
+            "current_cell": getattr(self, "current_cell", None),
+            "direction": self.active_direction,
+        }
+        try:
+            SAVE_FILE.write_text(json.dumps(data), encoding="utf-8")
+            self.status.config(text="SAVED")
+        except OSError as exc:
+            messagebox.showerror("Save failed", str(exc))
 
     def select_cell(self, row, col):
         if self.selected and (row, col) in self.selected.cells():
@@ -515,25 +682,6 @@ class CrosswordGame:
         else:
             self.current_cell = (row, col)
         self.update_active_clue()
-
-    def current_entry(self):
-        return self.selected
-
-    def update_active_clue(self):
-        entry = self.current_entry()
-        if not entry:
-            return
-        self.active_clue.config(text=f"{entry.number}. {entry.direction.upper()}  •  {entry.length} letters\n\n{entry.clue}")
-        self.clue_notebook.select(self.across_frame if entry.direction == "Across" else self.down_frame)
-        listing = self.across_list if entry.direction == "Across" else self.down_list
-        entries = self.across_entries if entry.direction == "Across" else self.down_entries
-        try:
-            index = entries.index(entry)
-            listing.selection_clear(0, "end")
-            listing.selection_set(index)
-            listing.see(index)
-        except ValueError:
-            pass
 
     def select_from_list(self, listing):
         selection = listing.curselection()
@@ -565,183 +713,35 @@ class CrosswordGame:
         self.set_direction("Down" if self.active_direction == "Across" else "Across")
         return "break"
 
-    def on_key(self, event):
-        if self.paused:
-            return
-        if event.keysym in ("Left", "Right", "Up", "Down", "Tab", "space", "BackSpace", "Delete",
-                            "Shift_L", "Shift_R", "Control_L", "Control_R"):
-            return
-        if event.char and event.char.isalpha():
-            self.enter_letter(event.char.upper())
-        return "break"
-
-    def enter_letter(self, letter):
-        if not self.selected:
-            if self.entries:
-                self.selected = self.entries[0]
-                self.current_cell = (self.selected.row, self.selected.col)
-            else:
-                return
-        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
-        if not self.solution[r][c]:
-            return
-        self.user_grid[r][c] = letter
-        self.advance_cell()
-        self.check_completion()
-        self.draw_board()
-
-    def advance_cell(self):
-        cells = self.selected.cells()
-        r, c = getattr(self, "current_cell", cells[0])
-        try:
-            index = cells.index((r, c))
-        except ValueError:
-            index = 0
-        if index < len(cells) - 1:
-            self.current_cell = cells[index + 1]
-        self.update_active_clue()
-
-    def move(self, dc, dr):
-        if not self.selected:
-            return
-        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
-        nr, nc = r + dr, c + dc
-        if 0 <= nr < SIZE and 0 <= nc < SIZE and self.solution[nr][nc]:
-            self.current_cell = (nr, nc)
-            candidates = [e for e in self.entries if (nr, nc) in e.cells() and e.direction == self.active_direction]
-            if candidates:
-                self.selected = candidates[0]
-            self.update_active_clue()
-            self.draw_board()
-
-    def backspace(self, event=None):
-        if not self.selected:
-            return "break"
-        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
-        if self.user_grid[r][c]:
-            self.user_grid[r][c] = ""
-        else:
-            cells = self.selected.cells()
-            idx = cells.index((r, c))
-            if idx > 0:
-                r, c = cells[idx - 1]
-                self.current_cell = (r, c)
-                self.user_grid[r][c] = ""
-        self.draw_board()
-        return "break"
-
-    def clear_cell(self, event=None):
-        if self.selected:
-            r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
-            self.user_grid[r][c] = ""
-            self.draw_board()
-        return "break"
-
-    def check_word(self):
-        if not self.selected:
-            return
-        wrong = []
-        for i, (r, c) in enumerate(self.selected.cells()):
-            if self.user_grid[r][c] and self.user_grid[r][c] != self.selected.word[i]:
-                wrong.append((r, c))
-        if wrong:
-            self.errors += len(wrong)
-            messagebox.showinfo("Check word", f"{len(wrong)} incorrect letter(s) in this entry.")
-        else:
-            messagebox.showinfo("Check word", "No incorrect letters so far.")
-
-    def reveal_letter(self):
-        if not self.selected:
-            return
-        r, c = getattr(self, "current_cell", (self.selected.row, self.selected.col))
-        idx = self.selected.cells().index((r, c))
-        self.user_grid[r][c] = self.selected.word[idx]
-        self.hints_used += 1
-        self.draw_board()
-        self.check_completion()
-
-    def reveal_word(self):
-        if not self.selected:
-            return
-        for i, (r, c) in enumerate(self.selected.cells()):
-            self.user_grid[r][c] = self.selected.word[i]
-        self.hints_used += 1
-        self.check_completion()
-        self.draw_board()
-
-    def check_completion(self):
-        for entry in self.entries:
-            if all(self.user_grid[r][c] == entry.word[i] for i, (r, c) in enumerate(entry.cells())):
-                self.completed.add((entry.number, entry.direction))
-        self.update_progress()
-        if len(self.completed) == len(self.entries):
-            self.status.config(text="COMPLETED")
-            messagebox.showinfo("Puzzle complete", f"Excellent work!\nTime: {self.format_time(self.seconds)}\nHints used: {self.hints_used}")
-
-    def update_progress(self):
-        self.progress_label.config(text=f"{len(self.completed)} / {len(self.entries)} solved")
-
-    def toggle_pause(self):
-        self.paused = not self.paused
-        self.draw_board()
-        self.status.config(text="PAUSED" if self.paused else "IN PROGRESS")
-
     def tick(self):
         if not self.paused:
             self.seconds += 1
             self.timer_label.config(text=self.format_time(self.seconds))
         self.root.after(1000, self.tick)
 
-    def format_time(self, seconds):
-        minutes, sec = divmod(seconds, 60)
-        hours, minutes = divmod(minutes, 60)
-        return f"{hours:02d}:{minutes:02d}:{sec:02d}" if hours else f"{minutes:02d}:{sec:02d}"
+    def toggle_pause(self):
+        self.paused = not self.paused
+        self.draw_board()
+        self.status.config(text="PAUSED" if self.paused else "IN PROGRESS")
 
-    def save_game(self):
-        data = {
-            "seed": self.puzzle_seed,
-            "user_grid": self.user_grid,
-            "seconds": self.seconds,
-            "hints": self.hints_used,
-            "errors": self.errors,
-            "selected": self.entries.index(self.selected) if self.selected in self.entries else None,
-            "current_cell": getattr(self, "current_cell", None),
-            "direction": self.active_direction,
-        }
-        try:
-            SAVE_FILE.write_text(json.dumps(data), encoding="utf-8")
-            self.status.config(text="SAVED")
-        except OSError as exc:
-            messagebox.showerror("Save failed", str(exc))
-
-    def load_game(self):
-        if not SAVE_FILE.exists():
-            messagebox.showinfo("Load game", "No saved puzzle was found.")
+    def update_active_clue(self):
+        entry = self.current_entry()
+        if not entry:
             return
+        self.active_clue.config(text=f"{entry.number}. {entry.direction.upper()}  •  {entry.length} letters\n\n{entry.clue}")
+        self.clue_notebook.select(self.across_frame if entry.direction == "Across" else self.down_frame)
+        listing = self.across_list if entry.direction == "Across" else self.down_list
+        entries = self.across_entries if entry.direction == "Across" else self.down_entries
         try:
-            data = json.loads(SAVE_FILE.read_text(encoding="utf-8"))
-            builder = CrosswordBuilder(SIZE, data["seed"])
-            self.solution, self.entries = builder.build()
-            self.grid = self.solution
-            self.user_grid = data["user_grid"]
-            self.seconds = data.get("seconds", 0)
-            self.hints_used = data.get("hints", 0)
-            self.errors = data.get("errors", 0)
-            index = data.get("selected")
-            self.selected = self.entries[index] if index is not None and index < len(self.entries) else None
-            self.current_cell = tuple(data.get("current_cell") or (0, 0))
-            self.active_direction = data.get("direction", "Across")
-            self.puzzle_seed = data["seed"]
-            self.completed.clear()
-            self.populate_clues()
-            self.check_completion()
-            self.draw_board()
-            self.status.config(text="LOADED")
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            messagebox.showerror("Load failed", f"Could not load the save file.\n{exc}")
+            index = entries.index(entry)
+            listing.selection_clear(0, "end")
+            listing.selection_set(index)
+            listing.see(index)
+        except ValueError:
+            pass
 
-    def run(self):
-        self.root.mainloop()
+    def update_progress(self):
+        self.progress_label.config(text=f"{len(self.completed)} / {len(self.entries)} solved")
 
 
 def main():
