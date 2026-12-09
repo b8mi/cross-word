@@ -1,10 +1,10 @@
+import json
+import random
+import tkinter as tk
 from dataclasses import dataclass
 from pathlib import Path
 from tkinter import ttk, messagebox
 from typing import Optional
-import json
-import random
-import tkinter as tk
 
 SIZE = 25
 CELL = 27
@@ -173,6 +173,10 @@ WORDS = [
     ("INTERSECT", "To meet or cross at a point"),
 ]
 
+def direction_step(direction):
+    return (0, 1) if direction == "Across" else (1, 0)
+
+
 @dataclass
 class Entry:
     word: str
@@ -184,7 +188,7 @@ class Entry:
     revealed: bool = False
 
     def cells(self):
-        dr, dc = (0, 1) if self.direction == "Across" else (1, 0)
+        dr, dc = direction_step(self.direction)
         return [(self.row + dr * i, self.col + dc * i) for i in range(self.length)]
 
     @property
@@ -196,14 +200,14 @@ class CrosswordBuilder:
     def __init__(self, size=SIZE, seed=None):
         self.size = size
         self.rng = random.Random(seed)
-        self.grid = [["" for _ in range(size)] for _ in range(size)]
+        self.grid = [[""] * size for _ in range(size)]
         self.entries = []
 
     def add_word(self, word, clue):
         for score, row, col, direction in self.candidates(word):
             if self.placement_score(word, row, col, direction) is None:
                 continue
-            dr, dc = (0, 1) if direction == "Across" else (1, 0)
+            dr, dc = direction_step(direction)
             for i, letter in enumerate(word):
                 self.grid[row + dr * i][col + dc * i] = letter
             self.entries.append(Entry(word, clue, row, col, direction))
@@ -234,7 +238,7 @@ class CrosswordBuilder:
                     if letter != existing:
                         continue
                     for direction in ("Across", "Down"):
-                        dr, dc = (0, 1) if direction == "Across" else (1, 0)
+                        dr, dc = direction_step(direction)
                         start_r, start_c = r - dr * i, c - dc * i
                         score = self.placement_score(word, start_r, start_c, direction)
                         if score is not None:
@@ -249,15 +253,13 @@ class CrosswordBuilder:
         starts = {}
         for entry in self.entries:
             starts.setdefault((entry.row, entry.col), []).append(entry)
-        number = 1
-        for pos in sorted(starts):
+        for number, pos in enumerate(sorted(starts), 1):
             for entry in starts[pos]:
                 entry.number = number
-            number += 1
         self.entries.sort(key=lambda e: (e.number, e.direction != "Across"))
 
     def placement_score(self, word, row, col, direction):
-        dr, dc = (0, 1) if direction == "Across" else (1, 0)
+        dr, dc = direction_step(direction)
         end_r = row + dr * (len(word) - 1)
         end_c = col + dc * (len(word) - 1)
         if not self.inside(row, col) or not self.inside(end_r, end_c):
