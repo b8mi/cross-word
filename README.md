@@ -1,22 +1,25 @@
 # Crossword Forge
 
-A desktop crossword puzzle game built with Python and Tkinter. Each generated board uses a **25 × 25** grid, with intersecting across and down entries, numbered starts, clues, keyboard navigation, hints, a timer, and local save/load.
+A crossword puzzle game developed using Python and Tkinter. Puzzles are procedurally generated on a **25 × 25** grid, featuring numbered clues, intersecting words, interactive controls, and local progress saving.
 
 ## Features
 
-- Procedurally generated 25 × 25 crossword boards
-- Intersecting across and down words with numbered clue lists
-- Select cells with the mouse or select entries from the clue panels
-- Type answers directly into the board
-- Arrow-key navigation and Tab/Space direction switching
-- Check the current answer, reveal one letter, or reveal a full word
-- Completion tracking, elapsed-time counter, and pause
-- Save and load the current puzzle locally
+- Procedurally generated 25 × 25 crossword puzzles
+- Intersecting Across and Down entries with numbered clues
+- Cell selection through the board or clue panels
+- Direct keyboard input and arrow-key navigation
+- Direction switching between Across and Down
+- Answer checking, individual letter hints, and full word reveals
+- Puzzle completion tracking
+- Elapsed-time counter with pause functionality
+- Local puzzle saving and loading
 
 ## Requirements
 
-- Python 3.10 or newer
-- Tkinter (included with most standard Python installations)
+- Python 3.10+
+- Tkinter
+
+No third-party packages are required. Tkinter comes with most standard Python installations, although some Linux distributions may require installing `python3-tk` separately.
 
 ## Run
 
@@ -24,20 +27,18 @@ A desktop crossword puzzle game built with Python and Tkinter. Each generated bo
 python main.py
 ```
 
-No third-party packages are required. On some Linux distributions, Tkinter may need to be installed separately (for example, `python3-tk`).
-
 ## Controls
 
-| Input | Action |
-|---|---|
-| Letter key | Enter a letter |
-| Arrow keys | Move to an adjacent open cell |
-| Tab or Space | Switch Across / Down |
-| Backspace | Clear current cell, or move back and clear |
-| Delete | Clear current cell |
-| Ctrl + S | Save |
-| Ctrl + N | New puzzle |
+| Key | Action |
+| --- | --- |
+| Letter keys | Enter letters into selected cells |
+| Arrow keys | Navigate between adjacent open cells |
+| Tab / Space | Switch between Across and Down |
+| Backspace | Clear the current cell or move backward and clear |
+| Delete | Clear the selected cell |
+| Ctrl + N | Generate a new puzzle |
+| Ctrl + S | Save the current puzzle |
 
-## Save location
+## Save Data
 
-The save file is stored in your home directory as `.crossword_forge_save.json`.
+Puzzle progress is stored locally in your home directory under the filename `.crossword_forge_save.json`.
