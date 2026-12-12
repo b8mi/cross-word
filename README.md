@@ -1,6 +1,6 @@
 # Crossword Forge
 
-A crossword puzzle game developed using Python and Tkinter. Puzzles are procedurally generated on a **25 × 25** grid, featuring numbered clues, intersecting words, interactive controls, and local progress saving.
+A puzzle game developed using Python and Tkinter. Crossword puzzles are procedurally generated on a **25 × 25** grid, featuring numbered clues, intersecting words, interactive controls, and local progress saving.
 
 ## Features
 
